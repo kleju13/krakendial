@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 kleju13 and KrakenDial contributors
-// Background service for the Kraken Elite LCD: serves the dial to NZXT CAM's Web Integration
-// and keeps the Claude / Codex limits and costs from the usage source fresh. Runs windowless in
-// release builds, with an icon in the tray.
+// Background service for the Kraken Elite LCD: serves the dial to NZXT CAM's Web Integration, or
+// to camless, and keeps the Claude / Codex limits and costs from the usage source fresh. On
+// Windows it runs windowless in release builds, with an icon in the tray; on Linux as a systemd
+// user service, without one.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod faces;
@@ -55,9 +56,16 @@ const LANGS: [&str; 3] = ["auto", "en", "pl"];
 /// could otherwise post to it too.
 const ORIGINS: [&str; 2] = ["http://127.0.0.1:30640", "http://localhost:30640"];
 
+/// Settings, faces, media and logs, and the installed program next to them: on Windows
+/// %LOCALAPPDATA%\krakendial, elsewhere $XDG_DATA_HOME/krakendial (~/.local/share/krakendial).
 fn data_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let dir = base.join("krakendial");
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = if cfg!(windows) {
+        var("LOCALAPPDATA")
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
+    };
+    let dir = base.unwrap_or_else(std::env::temp_dir).join("krakendial");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -301,6 +309,8 @@ fn handle(app: &App, mut req: Request) {
                 "costs": costs,
                 "hw": *app.hw.lock().unwrap(),
                 "version": env!("CARGO_PKG_VERSION"),
+                // the settings offer the tray icon only where there is one
+                "os": std::env::consts::OS,
                 "update": update::state(),
             });
             reply_json(req, &v);
@@ -406,12 +416,13 @@ fn handle(app: &App, mut req: Request) {
     }
 }
 
-/// Ends this copy once an update has started the new one, which then takes the port.
+/// Ends this copy once an update has put the new one in place: either the new copy runs
+/// already and waits for the port, or systemd starts it after this one exits.
 fn quit_for_update() {
     #[cfg(windows)]
     tray::leave();
     #[cfg(not(windows))]
-    std::process::exit(0);
+    std::process::exit(if update::under_service() { update::RESTART_CODE } else { 0 });
 }
 
 fn main() {
@@ -430,6 +441,8 @@ fn main() {
                 log(&format!("port {ADDR} busy, exiting: {e}"));
                 #[cfg(windows)]
                 tray::wake();
+                #[cfg(not(windows))]
+                eprintln!("KrakenDial already runs at http://{ADDR}/ (or another program has its port): {e}");
                 return;
             }
         }

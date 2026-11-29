@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 kleju13 and KrakenDial contributors
-// User backgrounds (videos, GIFs, pictures) kept in %LOCALAPPDATA%\krakendial\media.
+// User backgrounds (videos, GIFs, pictures) kept in the data folder's media (on Windows
+// %LOCALAPPDATA%\krakendial\media, on Linux ~/.local/share/krakendial/media).
 // Uploads are squared and shrunk to 640×640 with ffmpeg when it is installed: CAM decodes
 // everything on the CPU, and a 4K 60 fps clip would cost far more than the dial itself.
 
@@ -125,6 +126,8 @@ pub fn save(name: &str, body: &mut dyn Read) -> Result<String, String> {
 }
 
 fn ffmpeg() -> std::process::Command {
+    // only Windows sets anything on it
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut cmd = std::process::Command::new("ffmpeg");
     #[cfg(windows)]
     {

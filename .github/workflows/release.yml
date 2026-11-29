@@ -1,5 +1,6 @@
-# Pushing a tag like v0.2.0 builds krakendial.exe and publishes it as a GitHub release.
-# scripts/install.ps1 downloads the latest one.
+# Pushing a tag like v0.2.0 builds krakendial.exe and krakendial-linux-x86_64 and publishes them,
+# each with its SHA-256, as one GitHub release. scripts/install.ps1 and scripts/install.sh download
+# the latest one, and the app updates itself from it.
 name: Release
 
 on:
@@ -7,10 +8,10 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -27,10 +28,54 @@ jobs:
       - name: Checksum
         shell: pwsh
         run: |
-          Copy-Item target\release\krakendial.exe krakendial.exe
-          "$((Get-FileHash krakendial.exe -Algorithm SHA256).Hash.ToLower())  krakendial.exe" | Out-File -Encoding ascii krakendial.exe.sha256
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\krakendial.exe dist\krakendial.exe
+          "$((Get-FileHash dist\krakendial.exe -Algorithm SHA256).Hash.ToLower())  krakendial.exe" | Out-File -Encoding ascii dist\krakendial.exe.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/krakendial.exe*
+
+  # On the oldest runner, so the program runs on the glibc of Ubuntu 22.04, Debian 12 and later.
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [ "v$version" = "$TAG" ] || { echo "tag $TAG does not match version $version in Cargo.toml"; exit 1; }
+      - run: cargo test
+      - run: node tests/web.js
+      - run: cargo build --release
+      - name: Checksum
+        run: |
+          mkdir -p dist
+          cp target/release/krakendial dist/krakendial-linux-x86_64
+          cd dist && sha256sum krakendial-linux-x86_64 > krakendial-linux-x86_64.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/krakendial-linux-x86_64*
+
+  # Once both are built, so the release never shows up with one of them missing.
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" krakendial.exe krakendial.exe.sha256 --title "KrakenDial ${{ github.ref_name }}" --generate-notes
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/krakendial.exe dist/krakendial.exe.sha256 \
+            dist/krakendial-linux-x86_64 dist/krakendial-linux-x86_64.sha256 \
+            --repo "$GITHUB_REPOSITORY" --title "KrakenDial $TAG" --generate-notes

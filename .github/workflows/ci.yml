@@ -7,7 +7,12 @@ on:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-22.04, as the release: the glibc it builds against is the oldest the Linux build runs on
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       # Restores the compiled dependencies from the last run on main. Only main saves, so pull requests
