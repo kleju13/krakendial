@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 kleju13 and KrakenDial contributors
 //! Updates from the GitHub releases that release.yml publishes. KrakenDial asks for the latest
-//! one once at start, and again from the settings page. Installing downloads krakendial.exe,
-//! checks it against the release's SHA-256, puts it in place of the running exe, which Windows
-//! allows by renaming, and starts it. The new copy waits for this one to let go of the port.
+//! one once at start, and again from the settings page. Installing downloads this platform's
+//! program (krakendial.exe, or krakendial-linux-x86_64), checks it against the release's SHA-256
+//! and puts it in place of the running one, which Windows and Linux both allow by renaming. Then
+//! it starts the new copy, which waits for this one to let go of the port. Under the systemd
+//! user service that install.sh sets up, systemd starts it instead, once this copy exits.
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -12,9 +14,26 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 const LATEST: &str = "https://api.github.com/repos/kleju13/krakendial/releases/latest";
+/// The release asset for this platform.
+#[cfg(windows)]
 const EXE: &str = "krakendial.exe";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const EXE: &str = "krakendial-linux-x86_64";
+/// No release is built for anything else, so a check says so instead of offering one.
+#[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
+const EXE: &str = "krakendial-for-this-platform";
 /// Passed to the new copy: wait for the port rather than quit when it is taken.
 pub const TAKE_OVER: &str = "--take-over";
+/// What the systemd unit sets, so an update leaves the restart to systemd.
+const SERVICE_VAR: &str = "KRAKENDIAL_SERVICE";
+/// The exit code that tells systemd to start the new copy (`Restart=on-failure`); EX_TEMPFAIL.
+#[cfg(not(windows))]
+pub const RESTART_CODE: i32 = 75;
+
+/// Whether this copy runs as the systemd user service, which restarts it after an update.
+pub fn under_service() -> bool {
+    !cfg!(windows) && std::env::var_os(SERVICE_VAR).is_some_and(|v| v == "systemd")
+}
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct State {
@@ -114,7 +133,12 @@ fn latest() -> Result<Release, String> {
 fn installed() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("finding this exe: {e}"))?;
     let dir = crate::data_dir();
-    let here = exe.parent().is_some_and(|p| p.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()));
+    let here = if cfg!(windows) {
+        exe.parent().is_some_and(|p| p.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()))
+    } else {
+        // current_exe has its links resolved already; the data folder may sit behind one
+        exe.parent().is_some_and(|p| dir.canonicalize().is_ok_and(|d| d == p))
+    };
     if !here {
         return Err(format!("only the copy in {} updates itself; this one runs from {}", dir.display(), exe.display()));
     }
@@ -130,7 +154,7 @@ pub fn install(quit: fn()) -> Result<(), String> {
         s.release.clone().filter(|_| s.available).ok_or("there is no newer release to install; check again")?
     };
     begin("downloading")?;
-    std::thread::spawn(move || match download(&release).and_then(|bytes| replace(&exe, &bytes)) {
+    std::thread::spawn(move || match download(&release).and_then(|bytes| replace(&exe, &bytes, !under_service())) {
         Ok(()) => {
             crate::log(&format!("updating to {}", release.version));
             lock().busy = Some("restarting");
@@ -158,15 +182,25 @@ fn download(r: &Release) -> Result<Vec<u8>, String> {
     Ok(exe)
 }
 
-/// Puts `bytes` in place of `exe` and starts it. The running exe can be renamed but not
-/// overwritten, so it moves aside to `.old`, which the new copy deletes. On a failure the old
-/// exe goes back.
-fn replace(exe: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Puts `bytes` in place of `exe` and, with `start`, starts it. The running exe can be renamed
+/// but not overwritten, so it moves aside to `.old`, which the new copy deletes. On a failure
+/// the old exe goes back.
+fn replace(exe: &Path, bytes: &[u8], start: bool) -> Result<(), String> {
     let (new, old) = (aside(exe, "new"), aside(exe, "old"));
     std::fs::write(&new, bytes).map_err(|e| format!("writing {}: {e}", new.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&new, mode).map_err(|e| format!("making {} executable: {e}", new.display()))?;
+    }
     let _ = std::fs::remove_file(&old);
     std::fs::rename(exe, &old).map_err(|e| format!("moving {} aside: {e}", exe.display()))?;
-    let started = std::fs::rename(&new, exe).map_err(|e| format!("putting the new {EXE} in place: {e}")).and_then(|()| {
+    let placed = std::fs::rename(&new, exe).map_err(|e| format!("putting the new {EXE} in place: {e}"));
+    let started = placed.and_then(|()| {
+        if !start {
+            return Ok(());
+        }
         std::process::Command::new(exe)
             .arg(TAKE_OVER)
             .current_dir(exe.parent().unwrap_or(Path::new(".")))
@@ -259,10 +293,30 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join(EXE);
         std::fs::write(&exe, b"old").unwrap();
-        let err = replace(&exe, b"not a program").unwrap_err();
+        let err = replace(&exe, b"not a program", true).unwrap_err();
         assert!(err.starts_with("starting the new"), "{err}");
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
         assert!(!aside(&exe, "old").exists() && !aside(&exe, "new").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Under the systemd service the swap only puts the new exe in place, executable, and
+    /// leaves the old one beside it for the new copy to delete.
+    #[test]
+    fn under_systemd_the_swap_leaves_the_start_to_it() {
+        let dir = std::env::temp_dir().join(format!("krakendial-update-test-service-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(EXE);
+        std::fs::write(&exe, b"old").unwrap();
+        replace(&exe, b"new", false).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+        assert_eq!(std::fs::read(aside(&exe, "old")).unwrap(), b"old");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777, 0o755);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

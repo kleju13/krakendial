@@ -12,7 +12,7 @@ The URL has to start with `http://` or `https://`, have no spaces and be at most
 
 - The service fetches the URL every minute, with a 15-second timeout.
 - If a limit says when the source refreshes next (`nextAt`), the service fetches again 15 s after that, but at most once every 5 s and at least once a minute.
-- The last good answer is kept in `%LOCALAPPDATA%\krakendial\state.json` across restarts.
+- The last good answer is kept in `%LOCALAPPDATA%\krakendial\state.json` (on Linux `~/.local/share/krakendial/state.json`) across restarts.
 
 When a fetch fails, the dial keeps the last numbers, dims them as they age, and shows why at the bottom:
 

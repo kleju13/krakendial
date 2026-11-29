@@ -19,7 +19,7 @@ Projekt nie jest powiązany z NZXT ani przez nie wspierany. NZXT, CAM i Kraken t
 
 ## Jak to działa
 
-Mała usługa w Ruście (`krakendial.exe`, bez okna, z ikoną w zasobniku, ok. 14 MB RAM) serwuje tarczę pod `http://127.0.0.1:30640/`. CAM wczytuje tę stronę na chłodzeniu i przekazuje do niej odczyty czujników. Usługa trzyma ustawienia i tarcze, a jeśli ustawisz źródło limitów, odpytuje je.
+Mała usługa w Ruście serwuje tarczę pod `http://127.0.0.1:30640/`: na Windowsie `krakendial.exe`, bez okna, z ikoną w zasobniku (ok. 14 MB RAM), na Linuksie usługa użytkownika systemd. CAM albo camless wczytuje tę stronę na chłodzeniu i przekazuje do niej odczyty czujników. Usługa trzyma ustawienia i tarcze, a jeśli ustawisz źródło limitów, odpytuje je.
 
 - Słucha tylko na 127.0.0.1.
 - Ustawienia zmieniają tylko jej własne strony. Inne strony otwarte w przeglądarce nie mogą ich zmienić, a zapytania z inną nazwą hosta są odrzucane.
@@ -43,6 +43,8 @@ Na razie KrakenDial działał tylko na Krakenie Elite 2024 z ekranem 640 px. Mni
 
 ## Instalacja
 
+### Windows
+
 Windows z NZXT CAM (albo camlessem) i Krakenem z ekranem LCD. W PowerShellu:
 
 ```powershell
@@ -55,9 +57,25 @@ Z klonu repo z zainstalowanym [Rustem](https://rustup.rs) `.\scripts\install.ps1
 
 W NZXT CAM: **Lighting** → przy Krakenie **Mode** → **Web Integration** → **Custom Mode** → **Edit**, URL `http://127.0.0.1:30640/`. W camlessie: tryb web ekranu z tym samym URL-em (szczegóły w [jego README](https://github.com/kleju13/camless#readme)).
 
+### Linux
+
+CAM działa tylko na Windowsie, więc na Linuksie tarczę pokazuje [camless](https://github.com/kleju13/camless#linux). x64 z glibc 2.35 lub nowszym: Ubuntu 22.04, Debian 12 i nowsze. W terminalu:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kleju13/krakendial/main/scripts/install.sh | sh
+```
+
+To pobiera `krakendial-linux-x86_64` z najnowszego wydania, sprawdza go z sumą SHA-256, kopiuje do `~/.local/share/krakendial` i uruchamia jako usługę użytkownika systemd, `krakendial.service`, teraz i przy każdym logowaniu. Bez sesji użytkownika systemd uruchamia go przy logowaniu pulpit. Dodaje **KrakenDial** do menu pulpitu; ten wpis otwiera ustawienia w przeglądarce. Root nie jest potrzebny. Ta sama linia aktualizuje, tak samo jak *Aktualizacje* na stronie ustawień: nową wersję uruchamia wtedy systemd. Pierwsze wydanie z wersją na Linuksa to to po 0.4.0; zanim wyjdzie, instaluj z klonu.
+
+Z klonu repo z zainstalowanym [Rustem](https://rustup.rs) `./scripts/install.sh` buduje zamiast pobierać, na dowolnej architekturze. `~/.local/share/krakendial/uninstall.sh` zatrzymuje usługę i usuwa ją oraz wpis w menu; `--purge` kasuje też ustawienia, tarcze i media. ffmpeg i tu jest opcjonalny.
+
+W camlessie: tryb web ekranu z URL-em `http://127.0.0.1:30640/`. camless na Linuksie nie działał jeszcze na sprzęcie NZXT, więc KrakenDial na Linuksie też nie: sprawdzone są instalacja, usługa i strony, chłodzenie nie.
+
+Na Linuksie nie ma ikony w zasobniku. `systemctl --user status krakendial` mówi, czy działa, a ustawienia pokazują, czy chłodzenie dostaje tarczę.
+
 ## Ikona w zasobniku
 
-Gdy KrakenDial działa, jego ikona jest w zasobniku Windows. Windows 11 może schować nową ikonę pod **^**; przeciągnij ją na pasek, żeby była widoczna.
+Na Windowsie, gdy KrakenDial działa, jego ikona jest w zasobniku. Windows 11 może schować nową ikonę pod **^**; przeciągnij ją na pasek, żeby była widoczna.
 
 - **Niebieska:** chłodzenie dostaje tarczę.
 - **Szara:** CAM nic nie wysyła, więc tarczy nie ma na chłodzeniu.
@@ -104,7 +122,7 @@ Jest cofanie i ponawianie, kopiowanie i wklejanie między tarczami, przesuwanie 
 
 ![Edytor tarcz](docs/img/editor.png)
 
-Tarcze to pliki JSON w `%LOCALAPPDATA%\krakendial\faces`. Format opisuje [docs/faces.md](docs/faces.md) (po angielsku).
+Tarcze to pliki JSON w `%LOCALAPPDATA%\krakendial\faces`, na Linuksie w `~/.local/share/krakendial/faces`. Format opisuje [docs/faces.md](docs/faces.md) (po angielsku).
 
 ## Limity i koszty
 
@@ -121,9 +139,9 @@ Każdy układ pokazuje te limity, które są włączone i które źródło wysy�
   Parametry `layout`, `theme`, `bg`, `units`, `look`, `mascot`, `bars`, `cost`, `limits`, `fps` i `lang` wymuszają wariant, np. `/lcd?mock&layout=neofetch&theme=tokyo&mascot=ghost&lang=pl`. Tarcza z edytora to `layout=face:<id>`, tarcza z galerii `layout=gallery:<id>`. `limits=claude5h,codex7d` wybiera limity, `limits=none` wyłącza wszystkie.
 
   Bez CAM i camlessa tarcza jest rysowana pod ekran wielkości okna. `screen=240` rysuje ją pod ekran 240 px w oknie dowolnej wielkości. `/settings?screen=240` i `/editor?screen=240` pokazują podgląd w tym rozmiarze.
-- Exe uruchomione z `KRAKENDIAL_WEB=<repo>\web` serwuje pliki strony z dysku, bez przebudowy. Otwarte strony same się przeładowują po restarcie usługi.
+- Program uruchomiony z `KRAKENDIAL_WEB=<repo>/web` serwuje pliki strony z dysku, bez przebudowy. Otwarte strony same się przeładowują po restarcie usługi.
 - `cargo test` testuje usługę. `node tests/web.js` buduje każdy układ, tarczę z galerii i widżet w obu językach na sztucznym DOM-ie.
-- Logi, ustawienia, tarcze i media są w `%LOCALAPPDATA%\krakendial`.
+- Logi, ustawienia, tarcze i media są w `%LOCALAPPDATA%\krakendial`, na Linuksie w `~/.local/share/krakendial` (`$XDG_DATA_HOME/krakendial`).
 
 Układ kodu i dodawanie układu, motywu, tła, widżetu albo języka: [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku).
 

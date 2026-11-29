@@ -19,7 +19,7 @@ Not affiliated with or endorsed by NZXT. NZXT, CAM and Kraken are trademarks of 
 
 ## How it works
 
-A small Rust service (`krakendial.exe`, no window but an icon in the tray, about 14 MB of RAM) serves the dial at `http://127.0.0.1:30640/`. CAM loads that page on the cooler and pushes its sensor readings into it. The service keeps your settings and faces, and polls the usage source if you set one.
+A small Rust service serves the dial at `http://127.0.0.1:30640/`: on Windows `krakendial.exe`, with no window but an icon in the tray (about 14 MB of RAM), on Linux a systemd user service. CAM or camless loads that page on the cooler and pushes its sensor readings into it. The service keeps your settings and faces, and polls the usage source if you set one.
 
 - It listens on 127.0.0.1 only.
 - Settings can be changed only from its own pages. Other sites open in your browser can't change them, and requests addressed to any other host name are refused.
@@ -43,6 +43,8 @@ Only the 640 px Kraken Elite 2024 has run KrakenDial so far. The smaller screens
 
 ## Install
 
+### Windows
+
 Windows with NZXT CAM (or camless) and a Kraken with an LCD. In PowerShell:
 
 ```powershell
@@ -55,9 +57,25 @@ From a clone with [Rust](https://rustup.rs) installed, `.\scripts\install.ps1` b
 
 In NZXT CAM: **Lighting** → the Kraken's **Mode** → **Web Integration** → **Custom Mode** → **Edit**, URL `http://127.0.0.1:30640/`. In camless: the LCD's web mode with the same URL (see [its README](https://github.com/kleju13/camless#readme)).
 
+### Linux
+
+CAM is Windows only, so on Linux [camless](https://github.com/kleju13/camless#linux) shows the dial. x64 with glibc 2.35 or later: Ubuntu 22.04, Debian 12 and later. In a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kleju13/krakendial/main/scripts/install.sh | sh
+```
+
+This downloads the latest release's `krakendial-linux-x86_64`, checks it against its SHA-256, copies it to `~/.local/share/krakendial` and runs it as a systemd user service, `krakendial.service`, now and at every login. Without a systemd user session your desktop starts it at login instead. It adds **KrakenDial** to your desktop's menu, which opens the settings in the browser. No root needed. Running the same line again updates it, and so does *Updates* on the settings page: systemd then starts the new version. The first release with a Linux build is the one after 0.4.0; until it is out, install from a clone.
+
+From a clone with [Rust](https://rustup.rs) installed, `./scripts/install.sh` builds it instead of downloading, on any architecture. `~/.local/share/krakendial/uninstall.sh` stops it and removes the service and the menu entry; `--purge` also deletes settings, faces and media. ffmpeg is optional here too.
+
+In camless: the LCD's web mode with the URL `http://127.0.0.1:30640/`. camless on Linux has not run on NZXT hardware yet, so neither has KrakenDial on Linux: the install, the service and the pages were tested, the cooler was not.
+
+There is no tray icon on Linux. `systemctl --user status krakendial` says whether it runs, and the settings show whether the cooler gets the dial.
+
 ## Tray icon
 
-While KrakenDial runs, its icon is in the Windows tray. Windows 11 may put a new icon under **^**; drag it out to keep it in sight.
+On Windows, while KrakenDial runs, its icon is in the tray. Windows 11 may put a new icon under **^**; drag it out to keep it in sight.
 
 - **Blue:** the cooler gets the dial.
 - **Grey:** CAM sends nothing, so the dial isn't on the cooler.
@@ -104,7 +122,7 @@ Undo and redo, copy and paste between faces, nudging with the arrow keys, and im
 
 ![The face editor](docs/img/editor.png)
 
-The faces are JSON files in `%LOCALAPPDATA%\krakendial\faces`. Their format is in [docs/faces.md](docs/faces.md).
+The faces are JSON files in `%LOCALAPPDATA%\krakendial\faces`, on Linux `~/.local/share/krakendial/faces`. Their format is in [docs/faces.md](docs/faces.md).
 
 ## Usage limits and costs
 
@@ -121,9 +139,9 @@ Each layout shows the limits that are switched on and that the source sends, and
   `layout`, `theme`, `bg`, `units`, `look`, `mascot`, `bars`, `cost`, `limits`, `fps` and `lang` force a variant, e.g. `/lcd?mock&layout=neofetch&theme=tokyo&mascot=ghost&lang=pl`. A face goes as `layout=face:<id>`, a gallery face as `layout=gallery:<id>`. `limits=claude5h,codex7d` picks limits, `limits=none` switches them all off.
 
   Without CAM or camless, the dial is drawn for a screen the size of the window. `screen=240` draws it for a 240 px screen in a window of any size. `/settings?screen=240` and `/editor?screen=240` preview the dial at that size.
-- Start the exe with `KRAKENDIAL_WEB=<repo>\web` to serve the web files from disk, without rebuilding. Open pages reload themselves when the service restarts.
+- Start the program with `KRAKENDIAL_WEB=<repo>/web` to serve the web files from disk, without rebuilding. Open pages reload themselves when the service restarts.
 - `cargo test` runs the service tests. `node tests/web.js` builds every layout, gallery face and widget in both languages on a fake DOM.
-- Logs, settings, faces and media are in `%LOCALAPPDATA%\krakendial`.
+- Logs, settings, faces and media are in `%LOCALAPPDATA%\krakendial`, on Linux in `~/.local/share/krakendial` (`$XDG_DATA_HOME/krakendial`).
 
 How the code is laid out, and how to add a layout, theme, background, widget or language: [CONTRIBUTING.md](CONTRIBUTING.md).
 

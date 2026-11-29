@@ -135,7 +135,8 @@
       <div class="hint" data-t="cfg.unitsHint"></div></section>
     <section class="sourced"><h2 data-t="cfg.cost"></h2><div class="chips" id="costs"></div>
       <div class="hint" data-t="cfg.costHint"></div></section>
-    <section><h2 data-t="cfg.tray"></h2><div class="chips" id="tray"></div>
+    <!-- only Windows has the tray icon -->
+    <section id="tray-section"><h2 data-t="cfg.tray"></h2><div class="chips" id="tray"></div>
       <div class="hint" data-t="cfg.trayHint"></div></section>
     <section><h2 data-t="cfg.update"></h2><div class="chips" id="update"></div>
       <div class="hint" id="update-hint"></div></section>
@@ -567,6 +568,7 @@
     layoutHint.hidden = K.sizeOf(px) === "large";
     if (!layoutHint.hidden) layoutHint.textContent = t("cfg.layoutSmall", { px, names: K.LAYOUTS.filter((l) => l.dense).map((l) => l.name).join(", ") });
     for (const s of document.querySelectorAll("section.sourced")) s.hidden = !c.usage;
+    byId("tray-section").hidden = !!state.os && state.os !== "windows";
     if (document.activeElement !== usageInput && usageInput.value !== c.usage) usageInput.value = c.usage;
 
     const lcd = byId("s-lcd");

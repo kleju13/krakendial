@@ -160,7 +160,8 @@ impl Store {
     }
 
     /// The source at a glance: what went wrong at the last poll, if anything, and when it last
-    /// fetched a limit.
+    /// fetched a limit. The tray shows it, and there is a tray on Windows only.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn sync(&self) -> (Option<String>, Option<i64>) {
         let err = self.limits.values().find_map(|l| l.error.clone()).filter(|e| e != "unset");
         (err, self.limits.values().filter_map(|l| l.fetched_at).max())

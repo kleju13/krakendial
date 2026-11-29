@@ -12,7 +12,14 @@ $env:KRAKENDIAL_WEB = "$PWD\web"     # serve web/ from disk: edit, then reload t
 .\target\release\krakendial.exe
 ```
 
-Only one copy can listen on port 30640, so stop an installed one first (`Get-Process krakendial | Stop-Process`). Open pages reload by themselves when the service restarts.
+On Linux:
+
+```sh
+cargo build --release
+KRAKENDIAL_WEB="$PWD/web" ./target/release/krakendial
+```
+
+Only one copy can listen on port 30640, so stop an installed one first (`Get-Process krakendial | Stop-Process` on Windows, `systemctl --user stop krakendial` on Linux). Open pages reload by themselves when the service restarts.
 
 - `http://127.0.0.1:30640/lcd?mock` is the dial with made-up hardware, and URL parameters force a variant (see the README).
 - `http://127.0.0.1:30640/` is the settings page.
@@ -38,10 +45,10 @@ The logo is drawn pixel by pixel in `src/logo.rs`, for the tray, the exe's icon 
 |---|---|
 | `src/main.rs` | HTTP server on 127.0.0.1:30640, settings, the API, the poller for the usage source |
 | `src/limits.rs` | Reading the usage source, limit history and burn rate |
-| `src/faces.rs` | Storing faces in `%LOCALAPPDATA%\krakendial\faces`, and the gallery |
+| `src/faces.rs` | Storing faces in the data folder's `faces`, and the gallery |
 | `src/media.rs` | Own backgrounds: upload, ffmpeg, serving |
-| `src/tray.rs` | The tray icon: status, menu, hiding, and waking the running copy on a second start |
-| `src/update.rs` | Updates from GitHub releases: the check at start, the download, and the new exe taking over |
+| `src/tray.rs` | The Windows tray icon: status, menu, hiding, and waking the running copy on a second start. Linux has none |
+| `src/update.rs` | Updates from GitHub releases: the check at start, the download, and the new program taking over, by itself or through systemd |
 | `src/logo.rs` | The logo, the dial's pixel kraken on a navy tile, at any size |
 | `build.rs` | Links the logo into the exe as its icon, makes the favicon, and packs `web/gallery` into one list |
 | `web/index.html` | The page CAM shows on the cooler: takes CAM's sensor data, polls `/api/state`, drives the dial |
@@ -157,7 +164,7 @@ Terminal-style layouts keep the English of the tools they imitate (`cpu`, `memor
 
 ## Releases
 
-CI runs `cargo test` and `node tests/web.js` on every push and pull request. A release is a tag:
+CI runs `cargo test` and `node tests/web.js` on Windows and Linux on every push and pull request. A release is a tag:
 
 ```powershell
 # set version in Cargo.toml (say 0.3.0), commit, then
@@ -165,4 +172,4 @@ git tag v0.3.0
 git push origin v0.3.0
 ```
 
-The tag must be `v` plus the version in `Cargo.toml`: the app compares the two to decide whether a release is newer, and the release workflow stops on a mismatch. The workflow builds `krakendial.exe` on a Windows runner, publishes it with its SHA-256 as a GitHub release, and `scripts/install.ps1` picks up the latest one.
+The tag must be `v` plus the version in `Cargo.toml`: the app compares the two to decide whether a release is newer, and the release workflow stops on a mismatch. The workflow builds `krakendial.exe` on a Windows runner and `krakendial-linux-x86_64` on Ubuntu 22.04, publishes both with their SHA-256 as one GitHub release, and `scripts/install.ps1` and `scripts/install.sh` pick up the latest one. The app updates from the asset for its platform, so keep those names.
