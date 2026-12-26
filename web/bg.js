@@ -762,6 +762,71 @@
     return blobs.get(name);
   }
 
+  // A moving GIF or WebP, frame by frame: a canvas only ever gets the first frame of one in an
+  // <img>. `node` is a canvas with the frame that is due. Null for a still picture, and where the
+  // browser has no ImageDecoder, which then shows the first frame.
+  async function openClip(name, url) {
+    if (!window.ImageDecoder) return null;
+    const data = await (await fetch(url)).arrayBuffer();
+    const decoder = new ImageDecoder({ data, type: /\.webp$/i.test(name) ? "image/webp" : "image/gif" });
+    let count = 0;
+    try {
+      await decoder.tracks.ready;
+      await decoder.completed;
+      const track = decoder.tracks.selectedTrack;
+      count = track && track.animated ? track.frameCount : 0;
+    } finally {
+      if (count < 2) decoder.close();
+    }
+    if (count < 2) return null;
+    const node = document.createElement("canvas");
+    const c = node.getContext("2d");
+    // How long each frame stays, in ms: only known once a frame is decoded. Browsers hold frames
+    // that ask for 10 ms or less for 100, and clips are made with that in mind.
+    const holds = [];
+    let at = 0, since = 0, clock = 0, busy = false;
+    async function decode(i) {
+      const { image } = await decoder.decode({ frameIndex: i });
+      const ms = (image.duration || 0) / 1e3;
+      holds[i] = ms > 10 ? ms : 100;
+      return image;
+    }
+    function show(image) {
+      [node.width, node.height] = [image.displayWidth, image.displayHeight]; // clears it too
+      c.drawImage(image, 0, 0);
+      image.close();
+    }
+    show(await decode(0));
+    // Shows the frame due `ms` into the endless loop; time only goes forward.
+    async function seek(ms) {
+      let i = at;
+      while (ms >= since + holds[i]) {
+        since += holds[i];
+        i = (i + 1) % count;
+        if (holds[i] == null) (await decode(i)).close();
+      }
+      if (i !== at) show(await decode(i));
+      at = i;
+    }
+    return {
+      node,
+      seek,
+      // One loop, in ms.
+      async length() {
+        for (let i = 0; i < count; i++) if (holds[i] == null) (await decode(i)).close();
+        return holds.reduce((sum, ms) => sum + ms, 0);
+      },
+      // Plays on by `ms`; a frame still being decoded is waited for, not piled up on.
+      advance(ms) {
+        clock += Math.min(ms, 1000);
+        if (busy) return;
+        busy = true;
+        seek(clock).catch(() => {}).finally(() => (busy = false));
+      },
+      close: () => decoder.close(),
+    };
+  }
+
   function mediaSource(name, onReady) {
     const video = /\.(mp4|webm)$/i.test(name);
     const node = video ? document.createElement("video") : new Image();
@@ -770,15 +835,25 @@
     node.addEventListener(video ? "loadeddata" : "load", () => alive && onReady());
     const start = () => video && node.src && node.paused && node.play().catch(() => {});
     mediaUrl(name)
-      .then((url) => {
-        if (!alive) return;
+      .then(async (url) => {
+        const clip = /\.(gif|webp)$/i.test(name) ? await openClip(name, url).catch(() => null) : null;
+        if (!alive) return clip && clip.close();
+        if (clip) {
+          self.clip = clip;
+          self.node = clip.node;
+          return onReady();
+        }
         node.src = url;
         if (wanted) start();
       })
       .catch(() => {});
-    return {
+    const self = {
       video,
       node,
+      clip: null, // see openClip()
+      get moving() {
+        return video || !!self.clip;
+      },
       play() {
         wanted = true;
         start();
@@ -789,6 +864,7 @@
       },
       stop() {
         alive = false;
+        if (self.clip) self.clip.close();
         if (video) {
           node.pause();
           node.removeAttribute("src");
@@ -796,6 +872,7 @@
         }
       },
     };
+    return self;
   }
 
   // How bright the clip is right now (0..1), from a 16 px copy taken about once a second.
@@ -842,10 +919,13 @@
     ctx.fillRect(0, 0, s, s);
   }
 
+  // The size of a video, a picture or a clip's canvas; 0 until it is loaded.
+  const sizeOf = (n) => [n.videoWidth || n.naturalWidth || n.width, n.videoHeight || n.naturalHeight || n.height];
+
   // The picture as it is, cover-fit; false while there is nothing to draw yet.
   function paintRaw(ctx, m, s) {
     const n = m.node;
-    const w = n.videoWidth || n.naturalWidth, h = n.videoHeight || n.naturalHeight;
+    const [w, h] = sizeOf(n);
     if (!w || !h) return false;
     const k = Math.max(s / w, s / h);
     ctx.drawImage(n, (s - w * k) / 2, (s - h * k) / 2, w * k, h * k);
@@ -858,7 +938,7 @@
   const cellCtx = cellProbe.getContext("2d", { willReadFrequently: true });
   function paintAscii(ctx, m, s, p) {
     const n = m.node;
-    const w = n.videoWidth || n.naturalWidth, h = n.videoHeight || n.naturalHeight;
+    const [w, h] = sizeOf(n);
     if (!w || !h || (m.video && n.readyState < 2)) return;
     const g = grid(s, 72);
     if (cellProbe.width !== g.cols || cellProbe.height !== g.rows) {
@@ -987,14 +1067,14 @@
           const t = 7 + i / fps;
           shoot(painter.idle && painter.idle(t, st) ? null : (c, s) => painter.paint(c, t, s, p, st));
         };
-      } else if (src && src.video) {
-        src.node.loop = false;
-        const d = src.node.duration;
+      } else if (src && src.moving) {
+        if (src.video) src.node.loop = false;
+        const d = src.clip ? (await src.clip.length()) / 1e3 : src.node.duration;
         const whole = Number.isFinite(d) ? Math.floor(d * fps) : Infinity;
         n = Math.max(1, Math.min(MAX_FRAMES, whole));
         fade = Math.max(0, Math.min(fps, MAX_FADE, whole - n));
         frameAt = async (i) => {
-          await reach(src.node, i / fps);
+          await (src.clip ? src.clip.seek((i / fps) * 1e3) : reach(src.node, i / fps));
           shoot((c, s) => LOOKS[look](c, src, s, p));
         };
       }
@@ -1034,7 +1114,7 @@
   function backdrop(canvas, root) {
     const ctx = canvas.getContext("2d");
     let type = null, painter = null, media = null, pal = null, state = {}, look = "plain";
-    let t = 7, last = null, speed = 1, fps = 10, timer = null;
+    let t = 7, last = null, speed = 1, fps = 10, timer = null, playing = false;
     // The screen's size in pixels, when known: a canvas finer than the screen is work for nothing,
     // and below 480 px lines get heavier, as the dial's own do (1.5× at 320, 2× at 240).
     let cap = 0;
@@ -1059,17 +1139,25 @@
       else painter.paint(ctx, t, s, pal, state);
       ctx.restore();
     }
-    const moving = () => !!painter || !!(media && media.video);
+    const moving = () => !!painter || !!(media && media.moving);
     function frame() {
       timer = null;
       if (!canvas.isConnected) return self.pause();
       const now = performance.now();
-      if (last != null) t += ((now - last) / 1e3) * speed;
+      if (last != null) {
+        t += ((now - last) / 1e3) * speed;
+        if (media && media.clip) media.clip.advance(now - last);
+      }
       last = now;
       // A painter that changes less often than the frame rate skips the frame: an unchanged
       // canvas costs CAM nothing.
       if (!(painter && painter.idle && painter.idle(t, state))) draw();
       timer = setTimeout(frame, 1000 / fps);
+    }
+    // Whether a GIF moves is only known once it is loaded.
+    function ready() {
+      draw();
+      if (playing) self.play();
     }
     const self = {
       // Re-reads the theme colours, so call it after a theme change too.
@@ -1079,7 +1167,7 @@
           type = next;
           painter = PAINT[next] || null;
           state = {};
-          media = /^media:/.test(next) ? mediaSource(next.slice(6), () => draw()) : null;
+          media = /^media:/.test(next) ? mediaSource(next.slice(6), ready) : null;
           fit();
         }
         pal = palette(root, thick());
@@ -1088,6 +1176,7 @@
         else self.pause();
       },
       play() {
+        playing = true;
         if (media) media.play();
         // A still background must not keep a frame loop: every redraw costs CAM a capture.
         if (!moving()) {
@@ -1100,6 +1189,7 @@
         timer = setTimeout(frame, 0);
       },
       pause() {
+        playing = false;
         if (media) media.pause();
         clearTimeout(timer);
         timer = null;

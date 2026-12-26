@@ -53,7 +53,7 @@ irm https://raw.githubusercontent.com/kleju13/krakendial/main/scripts/install.ps
 
 This downloads the latest [release](https://github.com/kleju13/krakendial/releases), checks it against the SHA-256 published with it, copies it to `%LOCALAPPDATA%\krakendial`, adds it to the Start menu and starts it now and at every logon. The exe is not code-signed. Running the same line again updates it. From 0.3.0 on, *Updates* on the settings page does too: it downloads the new release, checks its SHA-256 and restarts KrakenDial.
 
-From a clone with [Rust](https://rustup.rs) installed, `.\scripts\install.ps1` builds it instead of downloading. `.\scripts\uninstall.ps1` stops it and removes the autostart and the Start menu entry; `-Purge` also deletes settings, faces and media. [ffmpeg](https://ffmpeg.org) is optional; it shrinks your own videos to 640×640.
+From a clone with [Rust](https://rustup.rs) installed, `.\scripts\install.ps1` builds it instead of downloading. `.\scripts\uninstall.ps1` stops it and removes the autostart and the Start menu entry; `-Purge` also deletes settings, faces and media. [ffmpeg](https://ffmpeg.org) is optional; it shrinks your own videos and GIFs to 640×640, which takes less CPU to play.
 
 In NZXT CAM: **Lighting** → the Kraken's **Mode** → **Web Integration** → **Custom Mode** → **Edit**, URL `http://127.0.0.1:30640/`. In camless: the LCD's web mode with the same URL (see [its README](https://github.com/kleju13/camless#readme)).
 

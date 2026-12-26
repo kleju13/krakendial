@@ -90,7 +90,7 @@ const fail = (msg) => {
 
 const now = Date.now();
 const H = 3600e3;
-const hw = { cpu: { name: "CPU", temp: 60, load: 0.3, power: 80, peak: 70 }, gpu: { name: "GPU", temp: 50, load: 0.5, power: 200, peak: 60 }, liquid: 31.2, ram: { used: 20000, total: 32768 } };
+const hw = { cpu: { name: "CPU", temp: 60, load: 0.3, power: 80, clock: 4850, peak: 70 }, gpu: { name: "GPU", temp: 50, load: 0.5, power: 200, peak: 60 }, liquid: 31.2, ram: { used: 20000, total: 32768 } };
 const limits = {
   claude5h: { pct: 40, fetchedAt: now - 1000, resetsAt: now + H, windowMs: 5 * H, nextAt: now + 60e3 },
   claude7d: { pct: 100, fetchedAt: now, resetsAt: now + 24 * H, windowMs: 168 * H },
@@ -379,7 +379,45 @@ async function camlessMode() {
   delete global.nzxt;
 }
 
-camlessMode().then(() => {
+// A GIF of the user's own goes to camless with all its frames, though an <img> of it would only
+// ever give the canvas the first.
+async function movingGif() {
+  const calls = [], decoded = [];
+  const background = Object.fromEntries(["begin", "frame", "end", "clear", "speed"].map((op) => [op, async (...a) => {
+    calls.push([op, ...a.filter((x) => typeof x !== "string")]);
+  }]));
+  const before = { fetch: global.fetch, make: URL.createObjectURL };
+  global.fetch = async () => ({ ok: true, blob: async () => ({}), arrayBuffer: async () => new ArrayBuffer(8) });
+  URL.createObjectURL = () => "blob:clip";
+  // four frames: 250 ms each, but the last asks for 10 ms, which browsers hold for 100
+  global.ImageDecoder = class {
+    constructor() {
+      this.tracks = { ready: Promise.resolve(), selectedTrack: { animated: true, frameCount: 4 } };
+      this.completed = Promise.resolve();
+    }
+    async decode({ frameIndex }) {
+      decoded.push(frameIndex);
+      return { image: { duration: frameIndex === 3 ? 10e3 : 250e3, displayWidth: 64, displayHeight: 64, close: noop } };
+    }
+    close() {}
+  };
+  global.window.ImageDecoder = global.ImageDecoder;
+  global.nzxt = { v1: { camless: { background } } };
+  const d = K.create(div(), { layout: "cockpit", theme: "deep", bg: "media:clip.gif", fps: 10, animate: false });
+  d.camless(true);
+  for (let i = 0; i < 50 && !calls.some((c) => c[0] === "end"); i++) await new Promise((r) => setTimeout(r, 5));
+  if (JSON.stringify(calls[0]) !== JSON.stringify(["begin", 10, 8])) fail(`gif: began with ${JSON.stringify(calls[0])}`);
+  if (calls.filter((c) => c[0] === "frame").length !== 8 || calls.at(-1)[0] !== "end") fail("gif: not every frame of the loop went");
+  if (new Set(decoded).size !== 4) fail(`gif: decoded only frames ${[...new Set(decoded)]}`);
+  d.camless(false);
+  delete global.nzxt;
+  delete global.ImageDecoder;
+  delete global.window.ImageDecoder;
+  global.fetch = before.fetch;
+  URL.createObjectURL = before.make;
+}
+
+camlessMode().then(movingGif).then(() => {
   for (const e of errors) fail(`console.error: ${e}`);
   console.log(`${built} dials built in ${languages.join(", ")}; ${failures ? `${failures} failures` : "all good"}`);
   process.exit(failures ? 1 : 0);
