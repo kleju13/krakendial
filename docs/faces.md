@@ -99,6 +99,7 @@ What a value, gauge, bar or graph shows. Gauged sources have a range, so they ca
 | `cpu.temp` | CPU temperature | yes |
 | `cpu.load` | CPU load | yes |
 | `cpu.power` | CPU power | yes |
+| `cpu.clock` | CPU speed in GHz | yes |
 | `gpu.temp` | GPU temperature | yes |
 | `gpu.load` | GPU load | yes |
 | `gpu.power` | GPU power | yes |

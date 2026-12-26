@@ -39,6 +39,7 @@
     "lbl.time": "TIME",
     "lbl.date": "DATE",
     "lbl.load": "LOAD",
+    "lbl.clock": "CPU SPEED",
     "sub.load": "load {v}% · {w} W",
     "sub.ram": "RAM  {used} / {total} GB",
 
@@ -445,6 +446,7 @@
     "src.cpu.temp": "CPU temperature",
     "src.cpu.load": "CPU load",
     "src.cpu.power": "CPU power",
+    "src.cpu.clock": "CPU speed",
     "src.gpu.temp": "GPU temperature",
     "src.gpu.load": "GPU load",
     "src.gpu.power": "GPU power",
@@ -487,6 +489,7 @@
     "lbl.time": "CZAS",
     "lbl.date": "DATA",
     "lbl.load": "OBCIĄŻ.",
+    "lbl.clock": "TAKT. CPU",
     "sub.load": "obciąż. {v}% · {w} W",
 
     "layout.rotation": "Rotacja",
@@ -885,6 +888,7 @@
     "src.cpu.temp": "Temperatura CPU",
     "src.cpu.load": "Obciążenie CPU",
     "src.cpu.power": "Moc CPU",
+    "src.cpu.clock": "Taktowanie CPU",
     "src.gpu.temp": "Temperatura GPU",
     "src.gpu.load": "Obciążenie GPU",
     "src.gpu.power": "Moc GPU",

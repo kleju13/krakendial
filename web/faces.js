@@ -82,6 +82,14 @@
     "cpu.temp": hwSource("cpu", "temp"),
     "cpu.load": hwSource("cpu", "load"),
     "cpu.power": hwSource("cpu", "power"),
+    // MHz from CAM or camless; the gauges go to 6 GHz.
+    "cpu.clock": {
+      label: () => t("lbl.clock"), span: 1,
+      read: (d) => {
+        const ghz = d.hw.cpu.clock == null ? null : d.hw.cpu.clock / 1000;
+        return { n: dec(ghz, 2), u: " GHz", us: 0.38, frac: ghz == null ? null : pctOf(ghz / 6), raw: ghz, sub: hwSub(d.hw.cpu, "clock") };
+      },
+    },
     "gpu.temp": hwSource("gpu", "temp"),
     "gpu.load": hwSource("gpu", "load"),
     "gpu.power": hwSource("gpu", "power"),

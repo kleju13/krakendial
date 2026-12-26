@@ -49,7 +49,7 @@
   function sampleHw(now) {
     const s = Math.sin(now / 9000);
     return {
-      cpu: { name: "AMD Ryzen 7 5800X3D", temp: 54 + 4 * s, load: 0.18 + 0.06 * s, power: 46 + 6 * s, peak: 61 },
+      cpu: { name: "AMD Ryzen 7 5800X3D", temp: 54 + 4 * s, load: 0.18 + 0.06 * s, power: 46 + 6 * s, clock: 4100 + 300 * s, peak: 61 },
       gpu: { name: "NVIDIA GeForce RTX 4070 SUPER", temp: 47 + 3 * s, load: 0.55 + 0.1 * s, power: 170 + 20 * s, peak: 55 },
       liquid: 31.2, ram: { used: 19.1 * 1024, total: 32768 },
     };
